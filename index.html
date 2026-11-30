@@ -3432,12 +3432,25 @@ const PAGES = [
       else { err.textContent = "That password is not right. Check capital letters and try again."; box.select(); }
     });
     const note = document.getElementById("ad-note");
-    document.getElementById("ad-dl").addEventListener("click", () => {
+    // Inside Claude a page cannot start a download itself: the viewer's downloads capability saves the file once the
+    // viewer confirms. Anywhere else (GitHub Pages, a saved copy) the browser downloads it directly, as before.
+    const inClaude = !!(window.claude && typeof window.claude.use === "function");
+    let dlCap = Promise.resolve(null);
+    if (inClaude) { try { dlCap = Promise.resolve(window.claude.use("downloads")).catch(() => null); } catch (e) {} }
+    document.getElementById("ad-dl").addEventListener("click", async () => {
       const log = auditLoad(); if (!log.length) return;
       const d = new Date(), pad = n => String(n).padStart(2, "0"), name = "headache-audit-all-" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + ".csv";
-      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([auditCsvAll(log)], { type: "text/csv" })); a.download = name;
+      const csv = auditCsvAll(log), done = "Downloaded " + name + " with " + log.length + " record" + (log.length === 1 ? "" : "s") + ". Attach it to an email to the audit inbox.";
+      if (inClaude) {
+        const dl = await dlCap;
+        if (!dl) { note.textContent = "Downloads are not available in this view. Open the pathway in a web browser to download the records."; return; }
+        try { await dl.save({ filename: name, data: csv }); note.textContent = done; }
+        catch (e) { note.textContent = e && e.code === "declined" ? "The download was cancelled. Press Download all records to try again." : "The records could not be downloaded here. Open the pathway in a web browser and try again."; }
+        return;
+      }
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
-      note.textContent = "Downloaded " + name + " with " + log.length + " record" + (log.length === 1 ? "" : "s") + ". Attach it to an email to the audit inbox.";
+      note.textContent = done;
     });
     const mail = document.getElementById("ad-mail");
     if (LINKS.auditEmail) mail.href = "mailto:" + LINKS.auditEmail + "?subject=" + encodeURIComponent("Headache pathway audit records") + "&body=" + encodeURIComponent("The audit records file is attached.");
